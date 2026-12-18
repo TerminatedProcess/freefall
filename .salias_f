@@ -3,8 +3,9 @@
 # Run 'help' to see all available commands
 
 # ── Environment ──
-# Local vision model via the gpu-gate LLM gateway (local-llm-gateway skill).
-set -gx FREEFALL_OPENAI_COMPATIBLE_BASE_URL 'http://127.0.0.1:8892/v1'
+# Models are set in ~/.config/freefall/config.toml: Claude via Meridian (default),
+# local GPU via the gateway (--provider vllm:local). Meridian ignores the key's value.
+set -gx FREEFALL_MERIDIAN_KEY local
 
 # ── Setup ──
 # install = .venv with the brain and dev tools (make venv: tests only, never the app's brain)
@@ -26,7 +27,7 @@ end
 # ── Help ──
 function help
     clear
-    sed "s|BASE_URL|$FREEFALL_OPENAI_COMPATIBLE_BASE_URL|" ./.salias_help.txt
+    cat ./.salias_help.txt
 end
 
 # ── Run (safe: dry-run by default) ──

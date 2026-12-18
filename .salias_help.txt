@@ -10,8 +10,9 @@ RUN (dry-run by default, nothing is clicked)
   fall [args]       The freefall CLI from .venv
   fakeclient        Linux client vs a running brain, fake screen
 
-LOCAL MODEL
-  planner = openai-compatible:<model> at BASE_URL (needs a vision model)
+MODELS (~/.config/freefall/config.toml)
+  default           Claude Haiku 5.5 via Meridian :3456 (Max plan)
+  --provider vllm:local   local GPU via gpu-gate :8892 (apply a preset first)
 
 DEV
   utest [path]      pytest (default: all brain tests)
