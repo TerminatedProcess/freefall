@@ -1,0 +1,20 @@
+SETUP
+  install           Brain + dev tools into .venv (make venv)
+  build             Release build of the Windows/Linux clients
+  update            gitupdate from upstream (main -> mryan) + refresh deps
+
+RUN (dry-run by default, nothing is clicked)
+  run               Brain on ws://127.0.0.1:8765
+  demo              Scripted fake model, no key, no network
+  doctor            Check keys, models and permissions
+  fall [args]       The freefall CLI from .venv
+  fakeclient        Linux client vs a running brain, fake screen
+
+LOCAL MODEL
+  planner = openai-compatible:<model> at BASE_URL (needs a vision model)
+
+DEV
+  utest [path]      pytest (default: all brain tests)
+  rtest             Every Rust client test
+  check             Full merge gate, same as CI (make ci)
+  lint              ruff + cargo fmt
