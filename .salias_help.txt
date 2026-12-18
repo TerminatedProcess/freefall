@@ -5,7 +5,7 @@ SETUP
 
 RUN (dry-run by default, nothing is clicked)
   run               Brain on ws://127.0.0.1:8765
-  demo              Scripted fake model, no key, no network
+  demo              Fake brain + Linux client, fake screen, no key
   doctor            Check keys, models and permissions
   fall [args]       The freefall CLI from .venv
   fakeclient        Linux client vs a running brain, fake screen

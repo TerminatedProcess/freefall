@@ -31,7 +31,16 @@ end
 
 # ── Run (safe: dry-run by default) ──
 alias run='make brain'
-alias demo='make demo'
+# demo: `make demo` needs macOS/Windows capture (Quartz), so on Linux start a fake
+# brain, run the Linux client with its fake screen, then stop the brain.
+function demo
+    mkdir -p .scratch
+    .venv/bin/freefall serve --provider fake:demo --decider local >.scratch/brain.log 2>&1 &
+    set -l pid $last_pid
+    sleep 4
+    clients/target/release/freefall-linux --fake --text "show me a dry run"
+    kill $pid
+end
 alias doctor='.venv/bin/freefall doctor'
 alias fall='.venv/bin/freefall'
 # Linux client against a running brain with the fake screen and input (nothing real is captured or clicked)
