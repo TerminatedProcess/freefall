@@ -13,7 +13,7 @@ RUN (dry-run by default, nothing is clicked)
 
 MODELS (~/.config/freefall/config.toml)
   default           Claude Haiku 5.5 via Meridian :3456 (Max plan)
-  --provider vllm:local   local GPU via gpu-gate :8892 (apply a preset first)
+  --provider vllm:local --decider local   fully local via gpu-gate :8892 (starts Strata itself)
 
 DEV
   utest [path]      pytest (default: all brain tests)
