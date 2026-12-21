@@ -1,10 +1,11 @@
 SETUP
   install           Brain + dev tools into .venv (make venv)
-  build             Release build of the Windows/Linux clients
+  build             Release build of the clients (Linux with Wayland capture)
   update            gitupdate from upstream (main -> mryan) + refresh deps
 
 RUN (dry-run by default, nothing is clicked)
   run               Brain on ws://127.0.0.1:8765
+  see "request"     Real screen, dry run, Claude (KDE asks to share)
   demo              Fake brain + Linux client, fake screen, no key
   doctor            Check keys, models and permissions
   fall [args]       The freefall CLI from .venv

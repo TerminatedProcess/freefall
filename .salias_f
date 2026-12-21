@@ -13,8 +13,10 @@ function install
     make venv
 end
 
+# build: Linux client needs --features pipewire for Wayland screen capture
 function build
-    make build-clients
+    make build-clients; or return 1
+    cargo build --locked --release --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
 end
 
 # update = sync main from upstream, rebase mryan, then refresh deps
@@ -41,6 +43,20 @@ function demo
     sleep 4
     clients/target/release/freefall-linux --fake --text "show me a dry run"
     kill $pid
+end
+# see "request" - real screen, dry run: start the brain (Claude), ask once, stop the brain.
+# KDE asks to share the screen; --yes accepts the recipients the client names.
+function see
+    mkdir -p .scratch
+    FREEFALL_LOG_SESSIONS=1 FREEFALL_RUNS_DIR=.scratch/runs .venv/bin/freefall serve >.scratch/brain.log 2>&1 &
+    set -l pid $last_pid
+    sleep 4
+    clients/target/release/freefall-linux --yes --max-width 1280 --text "$argv"
+    kill $pid
+    # dry run prints only ok=true per step; show what it planned and the safety verdict
+    set -l log (ls -t .scratch/runs/*.jsonl 2>/dev/null)[1]
+    test -n "$log"; and echo; and echo "PLAN (nothing was done):"
+    test -n "$log"; and jq -r 'select(.type=="timing") | "  \(.index). \(.command)   [\(.extra.verdict // "-")]"' $log
 end
 alias doctor='.venv/bin/freefall doctor'
 alias fall='.venv/bin/freefall'
