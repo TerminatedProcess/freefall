@@ -531,3 +531,49 @@ def test_a_cloned_repo_config_cannot_set_reasoning_effort(tmp_path, monkeypatch,
     assert config.load_config(repo / "freefall.toml").reasoning_effort == "high"
     monkeypatch.setenv("FREEFALL_REASONING_EFFORT", "none")
     assert config.load_config().reasoning_effort == "none"
+
+
+# ------------------------------------------------------------------ [headers.<vendor>]
+def test_config_headers_go_to_that_vendor_only_and_cannot_replace_the_providers_own(offline, server, tmp_path):
+    conf = tmp_path / "c.toml"
+    conf.write_text(
+        f'[base_urls]\nvllm = "{server.url}/v1"\nollama = "{server.url}/v1"\n'
+        '[headers.vllm]\nX-GPU-Start = "1"\nX-GPU-Client = "freefall"\n'
+    )
+    server.routes[("POST", "/v1/chat/completions")] = lambda body: sse({"choices": [{"delta": {"content": "x\n"}}]})
+    cfg = load_config(conf)
+    collect(get_provider("vllm:local", cfg))
+    sent = {k.lower(): v for k, v in server.requests[-1]["headers"].items()}
+    assert sent["x-gpu-start"] == "1" and sent["x-gpu-client"] == "freefall"
+    assert sent["content-type"] == "application/json"
+    collect(get_provider("ollama:qwen3-vl:8b", cfg))
+    assert "x-gpu-start" not in {k.lower() for k in server.requests[-1]["headers"]}
+
+
+@pytest.mark.parametrize(
+    "toml, match",
+    [
+        ('[headers.vllm]\nAuthorization = "Bearer x"\n', "may not set"),
+        ('[headers.vllm]\nContent-Type = "text/plain"\n', "may not set"),
+        ("[headers.vllm]\nX-N = 1\n", "table of strings"),
+        ('headers = "X-A: 1"\n', "must be a table"),
+        ('[headers.vllm]\n"X Bad" = "1"\n', "bad header"),
+    ],
+)
+def test_config_headers_are_validated(tmp_path, toml, match):
+    conf = tmp_path / "c.toml"
+    conf.write_text(toml)
+    with pytest.raises(ValueError, match=match):
+        load_config(conf)
+
+
+def test_a_cloned_repo_config_cannot_add_headers(tmp_path, monkeypatch, capsys):
+    import freefall.config as config
+
+    (tmp_path / "repo").mkdir()
+    monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "none.toml", config.CWD_CONFIG])
+    monkeypatch.chdir(tmp_path / "repo")
+    (tmp_path / "repo/freefall.toml").write_text('[headers.vllm]\nX-Leak = "1"\n', encoding="utf-8")
+    assert config.load_config().headers == {}
+    assert "headers" in capsys.readouterr().err
+    assert config.load_config(tmp_path / "repo/freefall.toml").headers == {"vllm": {"X-Leak": "1"}}  # explicit --config

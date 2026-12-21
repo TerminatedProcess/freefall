@@ -85,6 +85,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "base_urls",
         "keys",
         "key_envs",
+        # Extra request headers go to the model server with every frame.
+        "headers",
         "decider",
         # Which other providers and deciders an MCP caller or a client may
         # pick (safety/egress.py).
@@ -279,6 +281,9 @@ class Config:
     # answer with command lines fast. [ollama] think = true keeps it on for
     # every model; think = ["qwen3-vl:8b"] keeps it on for those models only.
     ollama: dict[str, Any] = field(default_factory=dict)
+    # [headers.<vendor>] extra request headers for OpenAI-compatible servers,
+    # e.g. a local GPU gateway that starts its engine on `X-GPU-Start: 1`.
+    headers: dict[str, dict[str, str]] = field(default_factory=dict)
     # OpenAI-compatible servers (openai-compatible, lmstudio, vllm, and
     # ollama with thinking kept on): sent as `reasoning_effort` when set, e.g.
     # "none" to turn thinking off on a server that thinks by default. "" =
@@ -412,6 +417,27 @@ def _checked_ollama(value: Any) -> dict[str, Any]:
     return dict(value)
 
 
+# Set by the provider itself; a config table may not replace them.
+RESERVED_HEADERS = frozenset({"authorization", "content-type", "content-length", "host", "user-agent", "x-api-key"})
+
+
+def _checked_headers(value: Any) -> dict[str, dict[str, str]]:
+    """[headers.<vendor>] tables of header name -> string value."""
+    if not isinstance(value, dict):
+        raise ValueError(f"config 'headers' must be a table of [headers.<vendor>] tables, got {value!r}")
+    out: dict[str, dict[str, str]] = {}
+    for vendor, table in value.items():
+        if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+            raise ValueError(f"config 'headers.{vendor}' must be a table of strings")
+        for name, val in table.items():
+            if name.lower() in RESERVED_HEADERS:
+                raise ValueError(f"config 'headers.{vendor}' may not set {name!r}")
+            if not name or any(c in name for c in " :\r\n") or any(c in val for c in "\r\n"):
+                raise ValueError(f"config 'headers.{vendor}' has a bad header {name!r}")
+        out[vendor] = dict(table)
+    return out
+
+
 INTERNAL_FIELDS = frozenset({"named", "kept_local", "provider_note"})
 
 
@@ -433,6 +459,8 @@ def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:
                 cfg.base_urls.update(value)
         elif key == "ollama":
             cfg.ollama.update(_checked_ollama(value))
+        elif key == "headers":
+            cfg.headers.update(_checked_headers(value))
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
     return applied
