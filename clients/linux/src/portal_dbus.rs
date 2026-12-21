@@ -147,12 +147,26 @@ impl Portal {
             o.insert("types", Value::from(portal::DEVICE_KEYBOARD | portal::DEVICE_POINTER));
             self.request(RD, "SelectDevices", &token, &(&handle, o))?;
         }
+        // Full screen asks to be remembered, so the picker shows only once.
+        let token_file = portal::remembers(private, remote)
+            .then(|| portal::restore_token_path(std::env::var("XDG_STATE_HOME").ok(), std::env::var("HOME").ok()))
+            .flatten();
+        let restore = token_file.as_deref().and_then(portal::read_restore_token);
+        let remember = |o: &mut Options| {
+            if token_file.is_some() {
+                o.insert("persist_mode", Value::from(portal::PERSIST_UNTIL_REVOKED));
+                if let Some(t) = &restore {
+                    o.insert("restore_token", Value::from(t.clone()));
+                }
+            }
+        };
         let token = self.token();
         let mut o = Options::new();
         o.insert("handle_token", Value::from(token.as_str()));
         o.insert("types", Value::from(portal::source_type(private)));
         o.insert("multiple", Value::from(false));
         o.insert("cursor_mode", Value::from(portal::CURSOR_EMBEDDED));
+        remember(&mut o);
         if self.request(SC, "SelectSources", &token, &(&handle, o)).is_err() {
             // Some backends do not offer an embedded cursor: ask without it.
             let token = self.token();
@@ -160,6 +174,7 @@ impl Portal {
             o.insert("handle_token", Value::from(token.as_str()));
             o.insert("types", Value::from(portal::source_type(private)));
             o.insert("multiple", Value::from(false));
+            remember(&mut o);
             self.request(SC, "SelectSources", &token, &(&handle, o))?;
         }
         let token = self.token();
@@ -168,6 +183,14 @@ impl Portal {
         let results = self.request(if remote { RD } else { SC }, "Start", &token, &(&handle, "", o))?;
         let streams = results.get("streams").map(|v| parse_streams(v)).unwrap_or_default();
         let stream = streams.into_iter().next().ok_or("the portal started no stream")?;
+        if let (Some(path), Some(v)) = (&token_file, results.get("restore_token")) {
+            // Best effort: without the file the picker just shows next time.
+            if let Value::Str(t) = &**v
+                && let Err(err) = portal::write_restore_token(path, t.as_str())
+            {
+                eprintln!("note: could not remember the screen choice: {err}");
+            }
+        }
         if private && stream.source_type.is_some_and(|t| t != portal::SOURCE_WINDOW) {
             return Err("Private mode needs a window, and a whole screen was picked".into());
         }

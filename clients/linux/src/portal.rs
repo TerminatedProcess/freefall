@@ -7,7 +7,11 @@
 //! - RemoteDesktop (drive mode): keyboard and pointer, in the same session
 //!   as the screencast so absolute pointer positions map to the stream.
 //! - GlobalShortcuts: the stop shortcut (see `monitor`).
+//! - Full-screen screencasts ask to be remembered (persist mode 2) and keep
+//!   the portal's restore token in a file, so the picker shows once instead
+//!   of on every run. Delete the file to pick another screen.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -26,6 +30,49 @@ pub const DEVICE_POINTER: u32 = 2;
 pub const CURSOR_EMBEDDED: u32 = 2;
 /// How long a started stream may take to deliver its first frame.
 pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// ScreenCast persist mode: keep the permission until the user revokes it.
+pub const PERSIST_UNTIL_REVOKED: u32 = 2;
+
+/// Only plain full-screen sessions are remembered. Private mode picks a
+/// window for one app, and drive mode adds input, so both ask every time.
+pub fn remembers(private: bool, remote: bool) -> bool {
+    !private && !remote
+}
+
+/// `$XDG_STATE_HOME/freefall/portal-restore-token`, else under
+/// `~/.local/state`. None when neither is set (then nothing is remembered).
+pub fn restore_token_path(state_home: Option<String>, home: Option<String>) -> Option<PathBuf> {
+    let base = match state_home.filter(|s| !s.is_empty()) {
+        Some(s) => PathBuf::from(s),
+        None => PathBuf::from(home.filter(|h| !h.is_empty())?).join(".local/state"),
+    };
+    Some(base.join("freefall/portal-restore-token"))
+}
+
+/// The saved token, if any. A missing or blank file means "show the picker".
+pub fn read_restore_token(path: &Path) -> Option<String> {
+    let token = std::fs::read_to_string(path).ok()?.trim().to_string();
+    (!token.is_empty()).then_some(token)
+}
+
+/// Save the token the portal returned (tokens are single use, so every
+/// run writes the new one). Owner-only: it lets this user's runs skip the picker.
+pub fn write_restore_token(path: &Path, token: &str) -> Result<(), String> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut f = opts.open(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    f.write_all(token.as_bytes())
+        .map_err(|err| format!("{}: {err}", path.display()))
+}
 
 pub fn source_type(private: bool) -> u32 {
     if private { SOURCE_WINDOW } else { SOURCE_MONITOR }
@@ -175,6 +222,46 @@ pub fn wait_for_first_frame(ready: &mpsc::Receiver<Result<(), String>>, timeout:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_full_screen_without_input_is_remembered() {
+        assert!(remembers(false, false));
+        assert!(!remembers(true, false));
+        assert!(!remembers(false, true));
+        assert!(!remembers(true, true));
+    }
+
+    #[test]
+    fn the_token_lives_under_xdg_state_home_or_home() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(
+            restore_token_path(s("/st"), s("/h")),
+            Some(PathBuf::from("/st/freefall/portal-restore-token"))
+        );
+        assert_eq!(
+            restore_token_path(s(""), s("/h")),
+            Some(PathBuf::from("/h/.local/state/freefall/portal-restore-token"))
+        );
+        assert_eq!(restore_token_path(None, None), None);
+        assert_eq!(restore_token_path(None, s("")), None);
+    }
+
+    #[test]
+    fn a_token_round_trips_and_a_blank_file_means_none() {
+        let dir = std::env::temp_dir().join(format!("freefall-token-{}", std::process::id()));
+        let path = dir.join("freefall/portal-restore-token");
+        assert_eq!(read_restore_token(&path), None);
+        write_restore_token(&path, "abc-123").unwrap();
+        assert_eq!(read_restore_token(&path).as_deref(), Some("abc-123"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        write_restore_token(&path, "  \n").unwrap();
+        assert_eq!(read_restore_token(&path), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn node(id: u32, serial: Option<u64>) -> RemoteNode {
         RemoteNode { id, serial }
